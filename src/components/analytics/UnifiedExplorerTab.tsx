@@ -1,10 +1,9 @@
+
 "use client";
 
 import { useState, useCallback, useMemo, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import {
-    Calendar,
-    Download,
     Loader2,
     Users,
     BookOpen,
@@ -110,7 +109,6 @@ function sanitizeName(name: string | null | undefined) {
 function exportXLSX(data: ReportData, dateFrom: string, dateTo: string, filtersStr: string) {
     const wb = XLSX.utils.book_new();
 
-    // Summary sheet
     const summaryRows = [
         ["ThinkSharp Foundation — Unified Analytics Report"],
         [`Period: ${fmtDate(dateFrom)} to ${fmtDate(dateTo)}`],
@@ -155,7 +153,7 @@ function exportXLSX(data: ReportData, dateFrom: string, dateTo: string, filtersS
     }
 
     if (data.byStudent.length > 0) {
-        const studentHeader = ["Name", "School", "Grade", "Books Read", "Points"];
+        const studentHeader = ["Name", "School", "Grade", "Unique Completed Books", "Points"];
         const studentRows = data.byStudent.map((r) => [r.student_name, r.school, r.grade, r.books_read, r.total_points]);
         const wsStudent = XLSX.utils.aoa_to_sheet([studentHeader, ...studentRows]);
         XLSX.utils.book_append_sheet(wb, wsStudent, "By Student");
@@ -175,7 +173,6 @@ function exportPDF(data: ReportData, dateFrom: string, dateTo: string, filtersSt
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const pageW = doc.internal.pageSize.getWidth();
 
-    // Header
     doc.setFillColor(24, 24, 27);
     doc.rect(0, 0, pageW, 28, "F");
     doc.setTextColor(255, 255, 255);
@@ -190,14 +187,12 @@ function exportPDF(data: ReportData, dateFrom: string, dateTo: string, filtersSt
     doc.text(`Generated: ${fmtDate(today())}`, pageW - 14, 24, { align: "right" });
 
     let y = 36;
-    
-    // Filters applied
+
     doc.setTextColor(100, 100, 100);
     doc.setFontSize(9);
     doc.text(`Filters: ${filtersStr}`, 14, y);
     y += 8;
 
-    // Summary cards
     doc.setTextColor(24, 24, 27);
     doc.setFontSize(10);
     doc.setFont("helvetica", "bold");
@@ -275,8 +270,8 @@ function exportPDF(data: ReportData, dateFrom: string, dateTo: string, filtersSt
         doc.setFontSize(10); doc.setFont("helvetica", "bold"); doc.setTextColor(24, 24, 27);
         doc.text("Books Read by School", 14, y); y += 4;
         autoTable(doc, {
-            startY: y, head: [["School", "Taluka", "Books Read", "Students"]],
-            body: data.bySchool.map((r) => [r.school_name, r.taluka, r.books_read, r.students]),
+            startY: y, head: [["School", "Taluka", "District", "Books Read", "Students"]],
+            body: data.bySchool.map((r) => [r.school_name, r.taluka, r.district, r.books_read, r.students]),
             styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: [24, 24, 27], textColor: 255 }, alternateRowStyles: { fillColor: [248, 248, 248] }, margin: { left: 14, right: 14 }
         });
         y = (doc as any).lastAutoTable.finalY + 8;
@@ -287,7 +282,7 @@ function exportPDF(data: ReportData, dateFrom: string, dateTo: string, filtersSt
         doc.setFontSize(10); doc.setFont("helvetica", "bold"); doc.setTextColor(24, 24, 27);
         doc.text("Individual Student Activity", 14, y); y += 4;
         autoTable(doc, {
-            startY: y, head: [["Name", "School", "Grade", "Books Read", "Points"]],
+            startY: y, head: [["Name", "School", "Grade", "Unique Completed Books", "Points"]],
             body: data.byStudent.map((r) => [r.student_name, r.school, r.grade, r.books_read, r.total_points]),
             styles: { fontSize: 8, cellPadding: 3 }, headStyles: { fillColor: [24, 24, 27], textColor: 255 }, alternateRowStyles: { fillColor: [248, 248, 248] }, margin: { left: 14, right: 14 }
         });
@@ -404,6 +399,11 @@ export function UnifiedExplorerTab() {
     const [selectedTaluka, setSelectedTaluka] = useState<string>("");
     const [selectedSchool, setSelectedSchool] = useState<string>("");
 
+    // Student Reports table selection
+    const [studentTableMode, setStudentTableMode] = useState<
+        "newStudents" | "topReaders"
+    >("newStudents");
+
     const fetchData = useCallback(async () => {
         if (!dateFrom || !dateTo) return;
         setLoading(true);
@@ -424,29 +424,25 @@ export function UnifiedExplorerTab() {
             if (sessErr) throw sessErr;
 
             const sessions = sessionsData || [];
-            
-            // Extract unique user IDs from sessions
+
             const userIds = Array.from(new Set(sessions.map(s => s.user_id)));
-            
+
             let usersMap = new Map();
             if (userIds.length > 0) {
-                // Fetch users in batches if necessary, but Supabase can handle a large IN clause. 
-                // To be extremely safe, we'll fetch them in chunks of 500.
                 const chunkSize = 500;
                 for (let i = 0; i < userIds.length; i += chunkSize) {
                     const chunk = userIds.slice(i, i + chunkSize);
                     const { data: usersChunk, error: usersErr } = await supabase
                         .from("users")
                         .select("id, name, school, school_id, grade, totalPoints")
-                        .in('id', chunk);
-                    
+                        .in("id", chunk);
+
                     if (!usersErr && usersChunk) {
                         usersChunk.forEach(u => usersMap.set(u.id, u));
                     }
                 }
             }
 
-            // Manually stitch users into sessions
             const sessionsWithUsers = sessions.map(s => ({
                 ...s,
                 users: usersMap.get(s.user_id) || null
@@ -470,7 +466,6 @@ export function UnifiedExplorerTab() {
             setRawNewUsers(newUsersData || []);
             setDataFetched(true);
 
-            // Reset filters on new fetch
             setSelectedState("");
             setSelectedDistrict("");
             setSelectedTaluka("");
@@ -483,7 +478,6 @@ export function UnifiedExplorerTab() {
         }
     }, [dateFrom, dateTo]);
 
-    // Initial load
     useEffect(() => {
         fetchData();
     }, [fetchData]);
@@ -495,14 +489,14 @@ export function UnifiedExplorerTab() {
         setSelectedSchool("");
     };
 
-    // Derived filtered data
+    // ─── Derived filtered data ────────────────────────────────────────────────
+
     const { report, filtersStr, options } = useMemo(() => {
         if (!dataFetched) return { report: null, filtersStr: "None", options: { states: [], districts: [], talukas: [], schools: [] } };
 
         const schoolMap = new Map<string, any>();
         rawSchools.forEach(s => schoolMap.set(s.id, s));
 
-        // Options calculation (available regardless of selection to allow full list if wanted, but bounded by parents)
         const availableStates = new Set<string>();
         const availableDistricts = new Set<string>();
         const availableTalukas = new Set<string>();
@@ -512,7 +506,7 @@ export function UnifiedExplorerTab() {
             const st = sanitizeName(s.state);
             const dist = sanitizeName(s.district);
             const tal = sanitizeName(s.taluka);
-            
+
             availableStates.add(st);
             if (!selectedState || st === selectedState) {
                 availableDistricts.add(dist);
@@ -531,12 +525,10 @@ export function UnifiedExplorerTab() {
         if (selectedTaluka) filterLabels.push(`Taluka: ${selectedTaluka}`);
         if (selectedSchool) filterLabels.push(`School: ${selectedSchool}`);
 
-        // Step 1: Filter raw sessions down to match the drill-down
         const filteredSessions = rawSessions.filter(s => {
             const u = s.users;
             if (!u) return false;
-            
-            // If they have no school mapping, they are "Others" at all levels
+
             const info = schoolMap.get(u.school_id) || {};
             const st = sanitizeName(info.state);
             const dist = sanitizeName(info.district);
@@ -551,7 +543,6 @@ export function UnifiedExplorerTab() {
             return true;
         });
 
-        // Step 2: Aggregate the filtered sessions
         const studentMap = new Map<string, any>();
         const schoolAgg = new Map<string, any>();
         const talukaAgg = new Map<string, any>();
@@ -561,70 +552,127 @@ export function UnifiedExplorerTab() {
         for (const s of filteredSessions) {
             const u = s.users;
             const info = schoolMap.get(u.school_id) || {};
-            
+
             const st = sanitizeName(info.state);
             const dist = sanitizeName(info.district);
             const tal = sanitizeName(info.taluka);
-            const schId = u.school_id || 'unknown';
+            const schId = u.school_id || "unknown";
             const schName = sanitizeName(info.school_name || u.school);
 
-            // Student level
+            // Student data: track unique completed books for each student.
             if (!studentMap.has(s.user_id)) {
                 studentMap.set(s.user_id, {
                     student_id: s.user_id,
                     student_name: sanitizeName(u.name),
                     school: schName.toUpperCase(),
                     grade: u.grade || "—",
-                    books_read: 0,
+                    completedBookIds: new Set<string>(),
                     total_points: u.totalPoints || 0,
                 });
             }
-            if (s.completed) studentMap.get(s.user_id)!.books_read += 1;
 
-            // School level
+            // Count a book only once per student, even if multiple
+            // completed reading sessions exist for the same book.
+            if (
+                s.completed &&
+                s.book_id !== null &&
+                s.book_id !== undefined
+            ) {
+                studentMap.get(s.user_id)!.completedBookIds.add(String(s.book_id));
+            }
+
+            // Geographic aggregation remains based on completed sessions,
+            // preserving the existing school / taluka / district / state reports.
             const schKey = `${st}-${dist}-${tal}-${schName.toUpperCase()}`;
             if (!schoolAgg.has(schKey)) {
-                schoolAgg.set(schKey, { school_id: schKey, school_name: schName.toUpperCase(), taluka: tal, district: dist, state: st, books_read: 0, students: new Set() });
+                schoolAgg.set(schKey, {
+                    school_id: schKey,
+                    school_name: schName.toUpperCase(),
+                    taluka: tal,
+                    district: dist,
+                    state: st,
+                    books_read: 0,
+                    students: new Set()
+                });
             }
             schoolAgg.get(schKey)!.students.add(s.user_id);
             if (s.completed) schoolAgg.get(schKey)!.books_read += 1;
 
-            // Taluka level
             const talKey = `${st}-${dist}-${tal}`;
             if (!talukaAgg.has(talKey)) {
-                talukaAgg.set(talKey, { taluka: tal, district: dist, state: st, books_read: 0, students: new Set(), schools: new Set() });
+                talukaAgg.set(talKey, {
+                    taluka: tal,
+                    district: dist,
+                    state: st,
+                    books_read: 0,
+                    students: new Set(),
+                    schools: new Set()
+                });
             }
             talukaAgg.get(talKey)!.students.add(s.user_id);
             talukaAgg.get(talKey)!.schools.add(schId);
             if (s.completed) talukaAgg.get(talKey)!.books_read += 1;
 
-            // District level
             const distKey = `${st}-${dist}`;
             if (!districtAgg.has(distKey)) {
-                districtAgg.set(distKey, { district: dist, state: st, books_read: 0, students: new Set(), schools: new Set() });
+                districtAgg.set(distKey, {
+                    district: dist,
+                    state: st,
+                    books_read: 0,
+                    students: new Set(),
+                    schools: new Set()
+                });
             }
             districtAgg.get(distKey)!.students.add(s.user_id);
             districtAgg.get(distKey)!.schools.add(schId);
             if (s.completed) districtAgg.get(distKey)!.books_read += 1;
 
-            // State level
             if (!stateAgg.has(st)) {
-                stateAgg.set(st, { state: st, books_read: 0, students: new Set(), schools: new Set() });
+                stateAgg.set(st, {
+                    state: st,
+                    books_read: 0,
+                    students: new Set(),
+                    schools: new Set()
+                });
             }
             stateAgg.get(st)!.students.add(s.user_id);
             stateAgg.get(st)!.schools.add(schId);
             if (s.completed) stateAgg.get(st)!.books_read += 1;
         }
 
-        const byStudent = Array.from(studentMap.values()).sort((a, b) => b.books_read - a.books_read);
-        const bySchool = Array.from(schoolAgg.values()).map(r => ({...r, students: r.students.size})).sort((a, b) => b.books_read - a.books_read);
-        const byTaluka = Array.from(talukaAgg.values()).map(r => ({...r, students: r.students.size, schools: r.schools.size})).sort((a, b) => b.books_read - a.books_read);
-        const byDistrict = Array.from(districtAgg.values()).map(r => ({...r, students: r.students.size, schools: r.schools.size})).sort((a, b) => b.books_read - a.books_read);
-        const byState = Array.from(stateAgg.values()).map(r => ({...r, students: r.students.size, schools: r.schools.size})).sort((a, b) => b.books_read - a.books_read);
+        // Convert each student's Set of completed book IDs into a count.
+        // This count is used by Top Readers and By Student reports.
+        const byStudent = Array.from(studentMap.values())
+            .map(({ completedBookIds, ...student }) => ({
+                ...student,
+                books_read: completedBookIds.size,
+            }))
+            .sort(
+                (a, b) =>
+                    b.books_read - a.books_read ||
+                    b.total_points - a.total_points
+            );
 
-        const totalBooksRead = byStudent.reduce((sum, s) => sum + s.books_read, 0);
+        const bySchool = Array.from(schoolAgg.values())
+            .map(r => ({ ...r, students: r.students.size }))
+            .sort((a, b) => b.books_read - a.books_read);
 
-        // Filter new users identically
+        const byTaluka = Array.from(talukaAgg.values())
+            .map(r => ({ ...r, students: r.students.size, schools: r.schools.size }))
+            .sort((a, b) => b.books_read - a.books_read);
+
+        const byDistrict = Array.from(districtAgg.values())
+            .map(r => ({ ...r, students: r.students.size, schools: r.schools.size }))
+            .sort((a, b) => b.books_read - a.books_read);
+
+        const byState = Array.from(stateAgg.values())
+            .map(r => ({ ...r, students: r.students.size, schools: r.schools.size }))
+            .sort((a, b) => b.books_read - a.books_read);
+
+        // Keep the summary metric as completed reading sessions,
+        // so existing summary and geographic report meanings do not change.
+        const totalBooksRead = filteredSessions.filter(s => s.completed).length;
+
         const filteredNewUsers = rawNewUsers.filter(u => {
             const info = schoolMap.get(u.school_id) || {};
             const st = sanitizeName(info.state);
@@ -668,18 +716,77 @@ export function UnifiedExplorerTab() {
             schools: Array.from(availableSchools).sort().map(name => ({ value: name, label: name })),
         };
 
-        return { report: rep, filtersStr: filterLabels.length ? filterLabels.join(", ") : "All Regions", options: dropdownOpts };
-    }, [dataFetched, rawSessions, rawSchools, rawNewUsers, selectedState, selectedDistrict, selectedTaluka, selectedSchool]);
+        return {
+            report: rep,
+            filtersStr: filterLabels.length ? filterLabels.join(", ") : "All Regions",
+            options: dropdownOpts
+        };
+    }, [
+        dataFetched,
+        rawSessions,
+        rawSchools,
+        rawNewUsers,
+        selectedState,
+        selectedDistrict,
+        selectedTaluka,
+        selectedSchool
+    ]);
+
+    // ─── Student Reports table rows ───────────────────────────────────────────
+
+    const studentTableRows = useMemo(() => {
+        if (!report) return [];
+
+        if (studentTableMode === "topReaders") {
+            return [...report.byStudent]
+                // Only show students who have completed at least one unique book.
+                .filter(student => student.books_read > 0)
+                .sort((a, b) =>
+                    b.books_read - a.books_read ||
+                    b.total_points - a.total_points
+                )
+                .map((student, index) => [
+                    index + 1,
+                    student.student_name,
+                    student.school,
+                    student.grade,
+                    student.books_read,
+                    student.total_points,
+                ]);
+        }
+
+        return [...report.newStudents]
+            .sort(
+                (a, b) =>
+                    new Date(b.created_at).getTime() -
+                    new Date(a.created_at).getTime()
+            )
+            .map((student, index) => [
+                index + 1,
+                student.name,
+                student.school,
+                student.grade,
+                student.mobile,
+                student.created_at ? fmtDate(student.created_at) : "—",
+            ]);
+    }, [report, studentTableMode]);
+
+    const studentTableColumns =
+        studentTableMode === "topReaders"
+            ? ["Rank", "Student Name", "School", "Grade", "Unique Books Completed", "Points"]
+            : ["#", "Student Name", "School", "Grade", "Mobile", "Registered On"];
 
     return (
         <div className="space-y-5">
             {/* Control Panel */}
             <div className="bg-white rounded-lg border border-zinc-100 p-5 shadow-sm space-y-4">
-                
+
                 <div className="flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-zinc-800 flex items-center gap-2"><MapIcon className="w-5 h-5 text-zinc-500" /> Geographic Explorer</h2>
-                    
-                    {/* Export buttons */}
+                    <h2 className="text-lg font-bold text-zinc-800 flex items-center gap-2">
+                        <MapIcon className="w-5 h-5 text-zinc-500" />
+                        Geographic Explorer
+                    </h2>
+
                     {report && (
                         <div className="flex items-center gap-2">
                             <button onClick={() => exportXLSX(report, dateFrom, dateTo, filtersStr)} className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md hover:bg-emerald-100 transition-colors">
@@ -704,12 +811,12 @@ export function UnifiedExplorerTab() {
                                 <span className="text-zinc-400 text-xs">to</span>
                                 <input type="date" value={dateTo} min={dateFrom} onChange={(e) => setDateTo(e.target.value)} className="px-2 py-1.5 text-xs border border-zinc-200 rounded text-zinc-800 focus:outline-none focus:border-zinc-400" />
                                 <button onClick={fetchData} disabled={loading} className="ml-2 p-1.5 bg-zinc-900 text-white rounded hover:bg-zinc-700 disabled:opacity-50">
-                                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
                                 </button>
                             </div>
                         </div>
                     </div>
-                    
+
                     <div className="w-px h-8 bg-zinc-200 mx-2 self-center hidden lg:block" />
 
                     <Dropdown label="Select State" options={options.states} value={selectedState} onChange={(val) => { setSelectedState(val); setSelectedDistrict(""); setSelectedTaluka(""); setSelectedSchool(""); }} variant="light" className="w-full sm:w-[140px]" />
@@ -753,7 +860,6 @@ export function UnifiedExplorerTab() {
                         <SummaryCard icon={Users} label="New Registrations" value={report.summary.newStudents} sub="students joined" />
                     </div>
 
-                    {/* Drill-down Tables - Only show the relevant granularity based on selection */}
                     {!selectedState && report.byState.length > 0 && (
                         <Section title="By State" count={report.byState.length}>
                             <DataTable columns={["State", "Books Read", "Students", "Schools"]} rows={report.byState.map(r => [r.state, r.books_read, r.students, r.schools])} />
@@ -774,22 +880,57 @@ export function UnifiedExplorerTab() {
 
                     {(selectedTaluka && !selectedSchool) && report.bySchool.length > 0 && (
                         <Section title={`Schools in ${selectedTaluka}`} count={report.bySchool.length}>
-                            <DataTable columns={["School", "Taluka", "Books Read", "Students"]} rows={report.bySchool.map(r => [r.school_name, r.taluka, r.books_read, r.students])} />
+                            <DataTable columns={["School", "Taluka", "District", "Books Read", "Students"]} rows={report.bySchool.map(r => [r.school_name, r.taluka, r.district, r.books_read, r.students])} />
                         </Section>
                     )}
 
-                    {selectedSchool && report.byStudent.length > 0 && (
-                        <Section title="Individual Students" count={report.byStudent.length}>
-                            <DataTable columns={["Name", "Grade", "Books Read", "Total Points"]} rows={report.byStudent.map(r => [r.student_name, r.grade, r.books_read, r.total_points])} />
-                        </Section>
-                    )}
+                    {/* Student Reports: switch between Newly Registered and Top Readers */}
+                    <div className="bg-white rounded-lg border border-zinc-100 shadow-sm overflow-hidden">
+                        <div className="p-5 border-b border-zinc-100">
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                    <h3 className="text-sm font-semibold text-zinc-900">
+                                        Student Reports
+                                    </h3>
+                                    <p className="text-xs text-zinc-400 mt-1">
+                                        View newly registered students or top readers.
+                                    </p>
+                                </div>
 
-                    {/* Optionally, show all raw data collapsed if they want everything */}
-                    {report.newStudents.length > 0 && (
-                        <Section title="Newly Registered Students" count={report.newStudents.length}>
-                            <DataTable columns={["Name", "School", "Grade", "Mobile", "Registered On"]} rows={report.newStudents.map(r => [r.name, r.school, r.grade, r.mobile, r.created_at ? fmtDate(r.created_at) : "—"])} />
-                        </Section>
-                    )}
+                                <div className="flex items-center gap-2">
+                                    <button
+                                        onClick={() => setStudentTableMode("newStudents")}
+                                        className={`px-3 py-2 text-xs font-medium rounded-md border transition-colors ${
+                                            studentTableMode === "newStudents"
+                                                ? "bg-zinc-900 text-white border-zinc-900"
+                                                : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                                        }`}
+                                    >
+                                        Newly Registered
+                                    </button>
+
+                                    <button
+                                        onClick={() => setStudentTableMode("topReaders")}
+                                        className={`px-3 py-2 text-xs font-medium rounded-md border transition-colors ${
+                                            studentTableMode === "topReaders"
+                                                ? "bg-zinc-900 text-white border-zinc-900"
+                                                : "bg-white text-zinc-600 border-zinc-200 hover:bg-zinc-50"
+                                        }`}
+                                    >
+                                        Top Readers
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="border-t border-zinc-100">
+                            <DataTable
+                                key={studentTableMode}
+                                columns={studentTableColumns}
+                                rows={studentTableRows}
+                            />
+                        </div>
+                    </div>
                 </div>
             )}
         </div>
