@@ -1345,7 +1345,7 @@ const downloadStudentResults = () => {
             {/* ── Stats Grid (Moved Up) ── */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <StatCard icon={<BookOpen className="text-blue-500" />} label="Total Books" value={books?.length || 0} />
-                <StatCard icon={<GraduationCap className="text-green-500" />} label="Active Students" value={allStudents.length} />
+                <StatCard icon={<GraduationCap className="text-green-500" />} label="Total Students" value={allStudents.length} />
                 <StatCard icon={<MapPin className="text-orange-500" />} label="Schools Reached" value={new Set(allStudents.map(u => u.school).filter(Boolean)).size || 0} />
                 <StatCard icon={<MapPin className="text-purple-500" />} label="Cities" value={new Set(allStudents.map(u => u.city).filter(Boolean)).size || 0} />
             </div>
