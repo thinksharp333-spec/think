@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { db } from "@/lib/db";
 import { Turnstile } from "@marsidev/react-turnstile";
+import { playSound } from "@/lib/sounds";
 
 function ResetPasswordContent() {
     const router = useRouter();
@@ -83,9 +84,9 @@ function ResetPasswordContent() {
                     password,
                 });
             }
-
+            
+          playSound("success");
             setSuccess(true);
-
             setTimeout(() => {
                 router.push("/login");
             }, 2000);

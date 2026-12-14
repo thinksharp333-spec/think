@@ -11,6 +11,7 @@ import { supabase } from "@/lib/supabase";
 import { useUser } from "@/hooks/useUser";
 import { Turnstile, TurnstileInstance } from '@marsidev/react-turnstile';
 import { toast } from "sonner";
+import { playSound } from "@/lib/sounds";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -116,6 +117,7 @@ useEffect(() => {
 
     // Notify useUser and other components
     window.dispatchEvent(new Event("user-session-changed"));
+        playSound("login");
     toast.success("Login successful!", {
     description: "Welcome back! Happy reading.",
 });
