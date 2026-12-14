@@ -310,7 +310,7 @@ const handleLogout = async () => {
           {/* Navigation links and actions */}
           <div className="flex items-center justify-end gap-2 md:gap-6 flex-shrink-0">
 
-            <div className="hidden lg:flex items-center gap-4">
+            {/* <div className="hidden lg:flex items-center gap-4">
               <a
                 href="https://www.thinksharpfoundation.org/about-us.php"
                 target="_blank"
@@ -319,7 +319,17 @@ const handleLogout = async () => {
               >
                 About Us
               </a>
-            </div>
+            </div> */}
+
+<div className="hidden lg:flex items-center gap-4">
+  <Link
+    href="/about"
+    className="text-white/70 hover:text-white text-sm font-black uppercase tracking-wide transition-all"
+  >
+    About Us
+  </Link>
+</div>
+
 
             {/* Wait until authentication is checked. */}
             {!authChecked ? (

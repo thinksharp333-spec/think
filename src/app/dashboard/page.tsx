@@ -16,6 +16,7 @@ import { db } from "@/lib/db";
 import { AvatarStageImage } from "@/components/avatar-stage-image";
 import { normalizeSubject } from "@/lib/utils";
 import { toast } from "sonner";
+import { playSound } from "@/lib/sounds";
 
 export default function Dashboard() {
     const { user } = useUser();
@@ -150,8 +151,30 @@ export default function Dashboard() {
         }
     };
 // logout 
+// const handleLogout = async () => {
+//     try {
+//         document.cookie =
+//             "user_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax";
+
+//         if (supabase) {
+//             await supabase.auth.signOut();
+//         }
+
+//         window.dispatchEvent(new Event("user-session-changed"));
+
+//         // Save message before redirect
+//         sessionStorage.setItem("logoutToast", "Logout successfully!");
+//         router.replace("/login");
+//     } catch (error) {
+//         console.error("Logout failed:", error);
+//         toast.error("Logout failed!");
+//     }
+// };
 const handleLogout = async () => {
     try {
+        // Play logout sound
+        playSound("logout");
+
         document.cookie =
             "user_session=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax";
 
@@ -164,8 +187,8 @@ const handleLogout = async () => {
         // Save message before redirect
         sessionStorage.setItem("logoutToast", "Logout successfully!");
         router.replace("/login");
+
     } catch (error) {
-        console.error("Logout failed:", error);
         toast.error("Logout failed!");
     }
 };

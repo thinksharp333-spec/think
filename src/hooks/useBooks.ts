@@ -1,44 +1,95 @@
+
 import { useCallback, useRef } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
-import { db, Book, getSyncKey } from "@/lib/db";
-import { supabase } from "@/lib/supabase";
+import { db, type Book } from "@/lib/db";
 import { normalizeSubject } from "@/lib/utils";
 
-export function useBooks() {
-    const books = useLiveQuery(() => db.books.toArray());
+interface UseBooksOptions {
+    // Keep true for student screens that need offline PDF data.
+    // Set false for admin screens that only need book information.
+    includeOfflineData?: boolean;
+}
+
+const PAGE_SIZE = 100;
+
+export function useBooks(options: UseBooksOptions = {}) {
+    const includeOfflineData = options.includeOfflineData ?? true;
+
+    const books = useLiveQuery(
+        async () => {
+            const result: Book[] = [];
+
+            // Avoid returning PDF blobs and extracted text to admin screens.
+            await db.books.each((book) => {
+                if (includeOfflineData) {
+                    result.push(book);
+                } else {
+                    const {
+                        pdfBlob,
+                        extractedText,
+                        pageWordCounts,
+                        ...metadata
+                    } = book;
+
+                    result.push(metadata as Book);
+                }
+            });
+
+            return result;
+        },
+        [includeOfflineData]
+    );
+
     const syncingRef = useRef(false);
 
-    const syncLibrary = useCallback(async () => {
-        if (syncingRef.current) return;
+    const syncLibrary = useCallback(async (): Promise<boolean> => {
+        if (syncingRef.current) return false;
+
+        syncingRef.current = true;
 
         try {
-            syncingRef.current = true;
+            let page = 1;
+            let hasMore = true;
 
-            const res = await fetch('/api/books');
-            if (!res.ok) throw new Error(`Books API error: ${res.status}`);
-            const { books: data, error } = await res.json();
+            while (hasMore) {
+                const response = await fetch(
+                    `/api/books?page=${page}&pageSize=${PAGE_SIZE}`,
+                    { cache: "no-store" }
+                );
 
-            if (error) throw new Error(error);
-            if (data) {
-                let localBooks = await db.books.toArray();
-
-                // Clear orphans: if local IDs don't match server IDs, wipe and re-sync
-                // This ensures local ID 1, 2, 3 always matches Supabase ID 1, 2, 3
-                const serverIds = new Set(data.map((b: any) => b.id));
-                const orphans = localBooks.filter(lb => !serverIds.has(lb.id));
-                if (orphans.length > 0) {
-                    await db.books.clear();
-                    localBooks = [];
+                if (!response.ok) {
+                    throw new Error(
+                        `Books API error: ${response.status}`
+                    );
                 }
 
-                // Add or update books from server
-                for (const book of data) {
-                    const sKey = getSyncKey(book);
+                const result = await response.json();
 
-                    // Use the server's 'id' as the local 'id' — the unifier between local and remote
+                if (result.error) {
+                    throw new Error(result.error);
+                }
 
-                    const bookData = {
-                        id: book.id,
+                if (!Array.isArray(result.books)) {
+                    throw new Error(
+                        "Invalid books response from server."
+                    );
+                }
+
+                const serverBooks = result.books as any[];
+
+                // Process one page at a time.
+                for (const book of serverBooks) {
+                    if (book.id === undefined || book.id === null) {
+                        console.warn(
+                            "[Sync] Skipping a book without an ID:",
+                            book.title
+                        );
+                        continue;
+                    }
+
+                    const existingLocal = await db.books.get(book.id);
+
+                    const bookData: Partial<Book> = {
                         title: book.title,
                         fileId: book.fileId,
                         grade: book.grade,
@@ -50,41 +101,45 @@ export function useBooks() {
                         coverUrl: book.coverUrl,
                         avgRating: book.avg_rating || 0,
                         reviewCount: book.review_count || 0,
-                        // Merge questions: prefer whichever side has real (non-dummy) questions.
-                        // Never overwrite a good local quiz with an empty/dummy server value.
-                        questions: (() => {
-                            const serverQ = book.questions;
-                            const localQ  = localBooks.find(lb => lb.id === book.id)?.questions
-                                         ?? localBooks.find(lb => getSyncKey(lb) === sKey)?.questions;
-                            const isDummy = (q: any[] | undefined) =>
-                                !q || q.length === 0 ||
-                                q.some((item: any) =>
-                                    !item?.question ||
-                                    String(item.question).includes("primary topic discussed in the book") ||
-                                    String(item.question).includes("Placeholder fallback")
-                                );
-                            if (!isDummy(localQ))  return localQ;   // local is good — keep it
-                            if (!isDummy(serverQ)) return serverQ;  // server is good — use it
-                            return localQ ?? serverQ ?? [];          // both dummy — keep local
-                        })()
-
                     };
 
-                    // put() handles both add and update; preserve local pdfBlob
-                    const existingLocal = localBooks.find(lb => lb.id === book.id);
-                    await db.books.put({
-                        ...bookData,
-                        pdfBlob: existingLocal?.pdfBlob
-                    });
+                    if (existingLocal) {
+                        // Update metadata only.
+                        // Existing questions, offline PDFs, extracted text
+                        // and page word counts remain untouched.
+                        await db.books.update(book.id, bookData);
+                    } else {
+                        // New books start without quiz questions.
+                        // The existing quiz-generation process can populate them.
+                        await db.books.put({
+                            ...bookData,
+                            id: book.id,
+                            questions: [],
+                        } as Book);
+                    }
+                }
+
+                hasMore = Boolean(result.hasMore);
+                page += 1;
+
+                if (hasMore && serverBooks.length === 0) {
+                    throw new Error(
+                        "Books pagination returned an empty page while more pages were expected."
+                    );
                 }
             }
-        } catch (err: any) {
+
+            console.log("[Sync] Library synchronization completed.");
+            return true;
+        } catch (error: any) {
             console.error("[Sync] Library sync failed:", {
-                message: err.message,
-                details: err.details,
-                hint: err.hint,
-                code: err.code
+                message: error?.message,
+                details: error?.details,
+                hint: error?.hint,
+                code: error?.code,
             });
+
+            return false;
         } finally {
             syncingRef.current = false;
         }
@@ -93,15 +148,16 @@ export function useBooks() {
     const addBook = async (book: Book) => {
         await db.books.add({
             ...book,
-            subject: normalizeSubject(book.subject)
+            subject: normalizeSubject(book.subject),
         });
     };
 
     const addBooks = async (newBooks: Book[]) => {
-        const normalized = newBooks.map(b => ({
-            ...b,
-            subject: normalizeSubject(b.subject)
+        const normalized = newBooks.map((book) => ({
+            ...book,
+            subject: normalizeSubject(book.subject),
         }));
+
         await db.books.bulkAdd(normalized);
     };
 
@@ -109,6 +165,11 @@ export function useBooks() {
         await db.books.delete(id);
     };
 
-    return { books, addBook, addBooks, removeBook, syncLibrary };
+    return {
+        books,
+        addBook,
+        addBooks,
+        removeBook,
+        syncLibrary,
+    };
 }
-

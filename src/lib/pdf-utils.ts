@@ -1,53 +1,67 @@
-import * as pdfjs from 'pdfjs-dist';
+import * as pdfjs from "pdfjs-dist";
 
-// Configure the worker for pdfjs-dist
-if (typeof window !== 'undefined' && 'pdfjsLib' in window) {
-    // @ts-ignore
-    pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+if (typeof window !== "undefined") {
+    // Must match the installed pdfjs-dist version.
+    pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 }
 
-/**
- * Extracts the first page of a PDF and returns it as a JPEG Blob.
- * @param pdfBlob The source PDF Blob
- * @param quality Quality of the JPEG (0 to 1)
- * @returns A Promise resolving to a JPEG Blob or null if extraction fails
- */
-export async function generateCoverFromPdf(pdfBlob: Blob, quality = 0.85): Promise<Blob | null> {
+export async function generateCoverFromPdf(
+    pdfBlob: Blob,
+    quality = 0.85
+): Promise<Blob | null> {
     try {
+        if (!pdfBlob || pdfBlob.size === 0) {
+            throw new Error("The PDF file is empty.");
+        }
+
         const arrayBuffer = await pdfBlob.arrayBuffer();
-        const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
-        const pdf = await loadingTask.promise;
 
-        if (pdf.numPages === 0) return null;
+        const pdf = await pdfjs.getDocument({
+            data: new Uint8Array(arrayBuffer),
+        }).promise;
 
-        // Load the first page
+        if (pdf.numPages < 1) {
+            throw new Error("The PDF does not contain any pages.");
+        }
+
         const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 1.5 }); // High enough scale for good quality
+        const viewport = page.getViewport({ scale: 1.5 });
 
-        // Prepare canvas
-        const canvas = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        if (!context) return null;
+        const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d");
 
-        canvas.height = viewport.height;
-        canvas.width = viewport.width;
+        if (!context) {
+            throw new Error("Could not create a canvas context.");
+        }
 
-        // Render PDF page into canvas context
-        const renderContext = {
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+
+        await page.render({
             canvasContext: context,
-            viewport: viewport,
-        };
+            viewport,
+        }).promise;
 
-        await page.render(renderContext).promise;
-
-        // Convert canvas to blob
-        return new Promise((resolve) => {
-            canvas.toBlob((blob) => {
-                resolve(blob);
-            }, 'image/jpeg', quality);
+        const coverBlob = await new Promise<Blob | null>((resolve) => {
+            canvas.toBlob(
+                (blob) => resolve(blob),
+                "image/jpeg",
+                quality
+            );
         });
+
+        if (!coverBlob || coverBlob.size === 0) {
+            throw new Error("Could not convert the PDF page into an image.");
+        }
+
+        console.log("[PDF Cover] Generated successfully:", {
+            size: coverBlob.size,
+            type: coverBlob.type,
+        });
+
+        return coverBlob;
     } catch (error) {
-        console.error("Failed to generate cover:", error);
+        console.error("[PDF Cover] Generation failed:", error);
         return null;
     }
 }
