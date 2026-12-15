@@ -124,7 +124,7 @@ export default function LandingPage() {
           {/* Nav Links & Actions - Right */}
           <div className="flex items-center justify-end gap-2 md:gap-6 flex-shrink-0">
             <div className="hidden lg:flex items-center gap-4">
-              <a href="https://www.thinksharpfoundation.org/about-us.php" target="_blank" className="text-white/70 hover:text-white text-sm font-black uppercase tracking-wide transition-all">About Us</a>
+              <a href="https://www.thinksharpfoundation.org/about-us.php" target="_blank" className="text-white/70 hover:text-white text-sm font-black uppercase tracking-wide transition-all">AboutUs</a>
             </div>
 
             {isLoggedIn ? (
