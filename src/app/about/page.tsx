@@ -1,3 +1,8 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { supabase } from "@/lib/supabase";
+
 import {
   BookOpen,
   Heart,
@@ -8,6 +13,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import Link from "next/link";
+import Image from "next/image";
 
 const impactStats = [
   {
@@ -65,59 +71,119 @@ const supporters = [
   "Rotary",
 ];
 
-function BookShelfIllustration() {
-  const books = [
-    "bg-[#c21f32] h-16",
-    "bg-[#f0b82e] h-14",
-    "bg-[#1d2b49] h-20",
-    "bg-[#379b8d] h-16",
-    "bg-[#e98a5b] h-18",
-    "bg-[#7257d9] h-14",
-    "bg-[#c21f32] h-17",
-  ];
+// function BookShelfIllustration() {
+//   const books = [
+//     "bg-[#c21f32] h-16",
+//     "bg-[#f0b82e] h-14",
+//     "bg-[#1d2b49] h-20",
+//     "bg-[#379b8d] h-16",
+//     "bg-[#e98a5b] h-18",
+//     "bg-[#7257d9] h-14",
+//     "bg-[#c21f32] h-17",
+//   ];
 
+//   return (
+//     <div
+//       aria-label="Illustration of colourful books on library shelves"
+//       className="group relative mx-auto w-full max-w-[430px] rounded-[2rem] border-2 border-transparent bg-white p-7 shadow-[0_22px_60px_rgba(90,40,35,0.12)] transition-all duration-500 hover:-translate-y-2 hover:border-[#f0b82e] hover:shadow-[0_30px_70px_rgba(90,40,35,0.2)] active:scale-[0.99] sm:p-10"
+//     >
+//       <div className="space-y-8">
+//         <div className="flex h-24 items-end gap-2 border-b-[9px] border-[#80563d] px-1">
+//           {books.map((book, index) => (
+//             <span
+//               key={index}
+//               className={`block w-7 rounded-t-sm transition-transform duration-300 group-hover:-translate-y-2 ${book}`}
+//               style={{ transform: `rotate(${index % 2 ? 0 : -3}deg)` }}
+//             />
+//           ))}
+//         </div>
+//         <div className="flex h-24 items-end gap-2 border-b-[9px] border-[#80563d] px-1">
+//           {["#379b8d", "#f0b82e", "#1d2b49", "#e98a5b"].map(
+//             (color, index) => (
+//               <span
+//                 key={color}
+//                 className="block w-7 rounded-t-sm"
+//                 style={{
+//                   height: `${55 + (index % 3) * 13}px`,
+//                   backgroundColor: color,
+//                 }}
+//               />
+//             ),
+//           )}
+//           <span className="ml-3 flex h-14 w-16 items-center justify-center rounded-xl border-2 border-[#c21f32] text-xs font-extrabold text-[#c21f32]">
+//             Read!
+//           </span>
+//           <span className="block h-20 w-7 rounded-t-sm bg-[#7257d9]" />
+//         </div>
+//       </div>
+//       <div className="absolute -right-3 -top-3 rounded-2xl bg-[#f8d9d1] p-3 text-[#bd1e2d] shadow-sm">
+//         <Heart size={22} fill="currentColor" />
+//       </div>
+//     </div>
+//   );
+// }
+function StudentReadingImage() {
   return (
-    <div
-      aria-label="Illustration of colourful books on library shelves"
-      className="group relative mx-auto w-full max-w-[430px] rounded-[2rem] border-2 border-transparent bg-white p-7 shadow-[0_22px_60px_rgba(90,40,35,0.12)] transition-all duration-500 hover:-translate-y-2 hover:border-[#f0b82e] hover:shadow-[0_30px_70px_rgba(90,40,35,0.2)] active:scale-[0.99] sm:p-10"
-    >
-      <div className="space-y-8">
-        <div className="flex h-24 items-end gap-2 border-b-[9px] border-[#80563d] px-1">
-          {books.map((book, index) => (
-            <span
-              key={index}
-              className={`block w-7 rounded-t-sm transition-transform duration-300 group-hover:-translate-y-2 ${book}`}
-              style={{ transform: `rotate(${index % 2 ? 0 : -3}deg)` }}
-            />
-          ))}
-        </div>
-        <div className="flex h-24 items-end gap-2 border-b-[9px] border-[#80563d] px-1">
-          {["#379b8d", "#f0b82e", "#1d2b49", "#e98a5b"].map(
-            (color, index) => (
-              <span
-                key={color}
-                className="block w-7 rounded-t-sm"
-                style={{
-                  height: `${55 + (index % 3) * 13}px`,
-                  backgroundColor: color,
-                }}
-              />
-            ),
-          )}
-          <span className="ml-3 flex h-14 w-16 items-center justify-center rounded-xl border-2 border-[#c21f32] text-xs font-extrabold text-[#c21f32]">
-            Read!
-          </span>
-          <span className="block h-20 w-7 rounded-t-sm bg-[#7257d9]" />
-        </div>
-      </div>
-      <div className="absolute -right-3 -top-3 rounded-2xl bg-[#f8d9d1] p-3 text-[#bd1e2d] shadow-sm">
-        <Heart size={22} fill="currentColor" />
+    <div className="group relative mx-auto w-full max-w-[540px] overflow-hidden rounded-[2rem] shadow-[0_22px_60px_rgba(90,40,35,0.15)] transition-all duration-500 hover:-translate-y-2 hover:shadow-2xl">
+      <div className="relative aspect-[4/3] w-full">
+        <Image
+          src="/StudRedBook.jpeg"
+          alt="Students reading books"
+          fill
+          priority
+          sizes="(max-width: 768px) 100vw, 50vw"
+          className="object-cover transition-transform duration-700 group-hover:scale-105"
+        />
       </div>
     </div>
   );
 }
 
 export default function AboutPage() {
+  const [counts, setCounts] = useState({
+    readers: "10K+",
+    books: "700+",
+  });
+
+  useEffect(() => {
+    let active = true;
+
+    async function fetchStats() {
+      try {
+        const { count: userCount, error: userError } = await supabase
+          .from("users")
+          .select("*", { count: "exact", head: true });
+
+        const { count: bookCount, error: bookError } = await supabase
+          .from("books")
+          .select("*", { count: "exact", head: true });
+
+        if (userError) {
+          console.error("About page user count error:", userError);
+        }
+
+        if (bookError) {
+          console.error("About page book count error:", bookError);
+        }
+
+        if (!active) return;
+
+        setCounts({
+          readers: userCount !== null ? `${userCount}` : "10K+",
+          books: bookCount !== null ? `${bookCount}` : "700+",
+        });
+      } catch (error) {
+        console.error("Unable to load About page statistics:", error);
+      }
+    }
+
+    fetchStats();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const maxReach = Math.max(...yearlyReach.map((item) => item.value));
 
   return (
@@ -133,35 +199,35 @@ export default function AboutPage() {
               Helping every child fall in love with reading
             </h1>
             <p className="mt-6 max-w-xl text-base leading-8 text-slate-600">
-              DigiLibrary, an initiative of ThinkSharp Foundation, brings good
-              books to students in rural schools. It works even offline, so
-              every child can pick up a story, take a quiz and keep reading,
-              wherever they are.
+            DigiLibrary, an initiative of ThinkSharp Foundation, makes quality books accessible to students in schools. It enables students to explore stories, read at their own pace, take interactive quizzes, and develop a lasting love for reading—anytime, anywhere.
             </p>
 
             <div className="mt-8 grid max-w-xl grid-cols-3 gap-3">
-              <div className="rounded-2xl border-2 border-transparent bg-white px-3 py-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:shadow-lg active:scale-95">
-                <p className="text-2xl font-extrabold text-[#bd1e2d]">10K+</p>
-                <p className="mt-1 text-xs leading-5 text-slate-600">
-                  young readers
-                </p>
-              </div>
-              <div className="rounded-2xl border-2 border-transparent bg-white px-3 py-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:shadow-lg active:scale-95">
-                <p className="text-2xl font-extrabold text-[#bd1e2d]">
-                  1,000+
+              <div className="rounded-2xl border-2 border-transparent bg-white px-4 py-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:shadow-lg active:scale-95">
+                <p className="text-3xl font-extrabold text-[#bd1e2d]">
+                  {counts.readers}
                 </p>
                 <p className="mt-1 text-xs leading-5 text-slate-600">
-                  digital books to explore
+                  Young Readers
                 </p>
               </div>
-              <div className="rounded-2xl border-2 border-transparent bg-white px-3 py-4 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:shadow-lg active:scale-95">
-                <p className="text-2xl font-extrabold text-[#bd1e2d]">
-                  Weekly
+
+              <div className="rounded-2xl border-2 border-transparent bg-white px-4 py-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:shadow-lg active:scale-95">
+                <p className="text-3xl font-extrabold text-[#bd1e2d]">
+                  {counts.books}
                 </p>
                 <p className="mt-1 text-xs leading-5 text-slate-600">
-                  new stories added
+                  Digital Books Available
                 </p>
               </div>
+               <div className="rounded-2xl border-2 border-transparent bg-white px-4 py-5 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:shadow-lg active:scale-95">
+    <p className="text-3xl font-extrabold text-[#bd1e2d]">
+      Weekly
+    </p>
+    <p className="mt-1 text-xs leading-5 text-slate-600">
+      New Stories Added
+    </p>
+  </div>
             </div>
             <Link
               href="/dashboard"
@@ -170,7 +236,7 @@ export default function AboutPage() {
               Start reading <ArrowRight size={18} />
             </Link>
           </div>
-          <BookShelfIllustration />
+          <StudentReadingImage/>
         </div>
       </section>
 
@@ -185,7 +251,7 @@ export default function AboutPage() {
             ThinkSharp Foundation, established in 2011, is a non-profit
             organization dedicated to ensuring that every child has access to
             excellent education. Our team, composed of passionate young
-            professionals from rural areas, is committed to enhancing
+            professionals, is committed to enhancing
             educational resources in underserved regions. We focus on academic
             development, personal growth, and skill-building. Our ultimate goal
             is to reach every needy school and empower them with modern
@@ -261,7 +327,7 @@ export default function AboutPage() {
       </section>
 
       {/* Annual reach chart */}
-      <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
+      {/* <section className="mx-auto max-w-7xl px-5 py-16 sm:px-8 lg:px-12 lg:py-20">
         <div className="rounded-3xl border border-transparent bg-[#faf9f8] p-5 transition-all duration-300 hover:border-[#f0d9d3] hover:shadow-lg sm:p-8 lg:p-10">
           <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-end">
             <div>
@@ -309,7 +375,7 @@ export default function AboutPage() {
             Annual Report 2025–26.
           </p>
         </div>
-      </section>
+      </section> */}
 
       {/* Partners */}
       <section className="bg-[#bd1e2d] text-white">
@@ -388,7 +454,7 @@ export default function AboutPage() {
             because of you.
           </p>
 
-          <div className="mt-6 flex flex-wrap gap-2">
+          {/* <div className="mt-6 flex flex-wrap gap-2">
             {supporters.map((name) => (
               <span
                 key={name}
@@ -397,10 +463,8 @@ export default function AboutPage() {
                 {name}
               </span>
             ))}
-            {/* <span className="cursor-default rounded-full border border-transparent bg-white px-4 py-2 text-xs font-bold text-[#1d2b49] transition-all duration-300 hover:-translate-y-1 hover:border-[#f2c34b] hover:bg-[#fff3ef] hover:text-[#bd1e2d] hover:shadow-md active:scale-95">
-              and many more
-            </span> */}
-          </div>
+         
+          </div> */}
 
 <div className="mt-8">
   <a
@@ -414,9 +478,9 @@ export default function AboutPage() {
   </a>
 </div>
           <div className="mt-10 border-t border-white/25 pt-5 text-xs leading-6 text-white/80">
-            {/* Figures from the ThinkSharp Foundation Annual Report 2025–26 and */}
-            digilibrary.org. DigiLibrary is an initiative of ThinkSharp
-            Foundation · info@thinksharpfoundation.org
+              <p className="text-sm text-white/70">
+  © {new Date().getFullYear()} ThinkSharp Foundation. All rights reserved.
+</p>
           </div>
         </div>
       </section>
