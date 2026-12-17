@@ -852,6 +852,10 @@ const handleLogout = async () => {
             </h4>
 
             <div className="flex flex-col gap-y-1.5 text-white">
+            <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider opacity-90">
+              Pooja sawai <a href="https://www.linkedin.com/in/pooja-sawai-183b60226/" target="_blank" className="opacity-60 hover:opacity-100 transition-opacity">
+              <Linkedin size={14} /></a><a href="https://www.instagram.com/pooja_sawai_?jplx=eDMxYmhvZDlqeHBr" target="_blank" className="opacity-60 hover:opacity-100 transition-opacity"><Instagram size={14} /></a></span>
+              
 
               <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider opacity-90">
                 Puneet Rathi
@@ -974,7 +978,7 @@ const handleLogout = async () => {
         <div className="max-w-6xl mx-auto mt-4 pt-2 border-t border-white/10 flex justify-between items-center">
 
           <p className="text-white/50 font-black text-[9px] uppercase tracking-[0.2em]">
-            A ThinkSharp Foundation Initiative
+           © 2026 ThinkSharp Foundation. All rights reserved.
           </p>
 
           <Link
