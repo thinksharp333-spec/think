@@ -148,34 +148,57 @@ export default function AboutPage() {
   useEffect(() => {
     let active = true;
 
-    async function fetchStats() {
-      try {
-        const { count: userCount, error: userError } = await supabase
-          .from("users")
-          .select("*", { count: "exact", head: true });
+   
+async function fetchStats() {
+  try {
+    // Check whether Supabase client is initialized
+    if (!supabase) {
+      console.error("Supabase client is not initialized");
 
-        const { count: bookCount, error: bookError } = await supabase
-          .from("books")
-          .select("*", { count: "exact", head: true });
+      if (!active) return;
 
-        if (userError) {
-          console.error("About page user count error:", userError);
-        }
+      setCounts({
+        readers: "10K+",
+        books: "700+",
+      });
 
-        if (bookError) {
-          console.error("About page book count error:", bookError);
-        }
-
-        if (!active) return;
-
-        setCounts({
-          readers: userCount !== null ? `${userCount}` : "10K+",
-          books: bookCount !== null ? `${bookCount}` : "700+",
-        });
-      } catch (error) {
-        console.error("Unable to load About page statistics:", error);
-      }
+      return;
     }
+
+    const { count: userCount, error: userError } = await supabase
+      .from("users")
+      .select("*", { count: "exact", head: true });
+
+    const { count: bookCount, error: bookError } = await supabase
+      .from("books")
+      .select("*", { count: "exact", head: true });
+
+    if (userError) {
+      console.error("About page user count error:", userError);
+    }
+
+    if (bookError) {
+      console.error("About page book count error:", bookError);
+    }
+
+    if (!active) return;
+
+    setCounts({
+      readers: userCount !== null && !userError ? `${userCount}` : "10K+",
+      books: bookCount !== null && !bookError ? `${bookCount}` : "700+",
+    });
+  } catch (error) {
+    console.error("Unable to load About page statistics:", error);
+
+    if (!active) return;
+
+    setCounts({
+      readers: "10K+",
+      books: "700+",
+    });
+  }
+}
+
 
     fetchStats();
 
