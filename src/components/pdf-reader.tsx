@@ -3,8 +3,10 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Document, Page, pdfjs } from 'react-pdf';
 import { Loader2, Download } from 'lucide-react';
-import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
-import 'react-pdf/dist/esm/Page/TextLayer.css';
+// import 'react-pdf/dist/esm/Page/AnnotationLayer.css';
+// import 'react-pdf/dist/esm/Page/TextLayer.css';
+import 'react-pdf/dist/Page/AnnotationLayer.css';
+import 'react-pdf/dist/Page/TextLayer.css';
 import { db, Book } from '@/lib/db';
 
 // Set worker once at module level — never reset
@@ -103,11 +105,31 @@ export function PdfReader({
     // PDF is only saved to IndexedDB when the user explicitly clicks the download button.
     // No auto-download — download is a deliberate user action.
 
-    const activeUrl = useMemo(() => {
-        if (blobUrl) return blobUrl;
-        if (book?.fileId) return `/api/proxy-pdf?fileId=${book.fileId}`;
-        return url;
-    }, [blobUrl, book?.fileId, url]);
+    // const activeUrl = useMemo(() => {
+    //     if (blobUrl) return blobUrl;
+    //     if (book?.fileId) return `/api/proxy-pdf?fileId=${book.fileId}`;
+    //     return url;
+    // }, [blobUrl, book?.fileId, url]);
+
+const activeUrl = useMemo(() => {
+    // Prefer an already downloaded offline PDF.
+    if (blobUrl) return blobUrl;
+
+    // Use the proxy for Google Drive IDs and sharing links.
+    const source = book?.fileId || url;
+
+    const isGoogleDriveUrl =
+        source.includes('drive.google.com') ||
+        source.includes('docs.google.com');
+
+    if (book?.fileId || isGoogleDriveUrl) {
+        return `/api/proxy-pdf?fileId=${encodeURIComponent(source)}`;
+    }
+
+    return source;
+}, [blobUrl, book?.fileId, url]);
+
+
 
     function onDocumentLoadSuccess({ numPages: n }: { numPages: number }) {
         setNumPages(n);

@@ -1,14 +1,17 @@
 "use client";
 
 import { useBooks } from "@/hooks/useBooks";
-import { Book, db, User, getSyncKey } from "@/lib/db";
+import { Book, db, User } from "@/lib/db";
 import { useState, useEffect, useRef, Fragment } from "react";
 import { generateCoverFromPdf } from "@/lib/pdf-utils";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
-import { Trash2, Plus, BookOpen, GraduationCap, MapPin, Search, Cloud, Download, Loader2, LayoutDashboard, CheckCircle2, ChevronDown, ChevronRight } from "lucide-react";
+import { Trash2, Plus, BookOpen, GraduationCap, MapPin, Search, Cloud, Download, Loader2, LayoutDashboard, CheckCircle2, ChevronDown, ChevronRight,Users,Upload,FileSpreadsheet} from "lucide-react";
 import { Dropdown } from "@/components/dropdown";
 import { getDirectDownloadUrl, DriveItem } from "@/lib/google-drive";
+import * as XLSX from "xlsx";
+import { toast } from "sonner";
+import { playSound } from "@/lib/sounds";
 
 async function fetchDriveContents(folderId: string): Promise<DriveItem[]> {
     const res = await fetch(`/api/drive?type=contents&folderId=${encodeURIComponent(folderId)}`);
@@ -86,6 +89,121 @@ function getPdfFetchUrl(book: { fileId?: string; pdfUrl?: string }): string {
     return `/api/proxy-pdf?fileId=${encodeURIComponent(url)}`;
 }
 
+function normalizeBookValue(value: unknown): string {
+    return String(value ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/\.pdf$/i, "")
+        .replace(/\s+/g, " ");
+}
+
+function extractDriveFileId(value?: string): string {
+    if (!value) return "";
+
+    const input = value.trim();
+
+    if (/^[a-zA-Z0-9_-]{20,}$/.test(input)) {
+        return input;
+    }
+
+    const patterns = [
+        /\/file\/d\/([a-zA-Z0-9_-]+)/,
+        /\/folders\/([a-zA-Z0-9_-]+)/,
+        /\/d\/([a-zA-Z0-9_-]+)/,
+        /[?&]id=([a-zA-Z0-9_-]+)/,
+    ];
+
+    for (const pattern of patterns) {
+        const match = input.match(pattern);
+        if (match?.[1]) return match[1];
+    }
+
+    return "";
+}
+
+function isDuplicateBook(
+    existingBooks: Array<Partial<Book>>,
+    newBook: Partial<Book>
+): boolean {
+    const newFileId =
+        newBook.fileId || extractDriveFileId(newBook.pdfUrl);
+
+    return existingBooks.some((existing) => {
+        const existingFileId =
+            existing.fileId || extractDriveFileId(existing.pdfUrl);
+
+        // First check the original Google Drive file ID.
+        if (
+            newFileId &&
+            existingFileId &&
+            newFileId === existingFileId
+        ) {
+            return true;
+        }
+
+        // Then check the book metadata.
+        return (
+            normalizeBookValue(existing.title) ===
+                normalizeBookValue(newBook.title) &&
+            normalizeBookValue(existing.level) ===
+                normalizeBookValue(newBook.level) &&
+            normalizeBookValue(existing.language) ===
+                normalizeBookValue(newBook.language) &&
+            normalizeBookValue(normalizeSubject(existing.subject)) ===
+                normalizeBookValue(normalizeSubject(newBook.subject))
+        );
+    });
+}
+
+async function getCloudBooks(): Promise<Array<Partial<Book>>> {
+    if (!supabase) return [];
+
+    const { data, error } = await supabase
+        .from("books")
+        .select("id, title, fileId, pdfUrl, level, language, subject");
+
+    if (error) {
+        throw new Error(
+            `Could not check existing cloud books: ${error.message}`
+        );
+    }
+
+    return (data || []) as Array<Partial<Book>>;
+}
+
+async function uploadBookCover(
+    pdfBlob: Blob,
+    filePrefix: string
+): Promise<string> {
+    if (!supabase) return "";
+
+    const coverBlob = await generateCoverFromPdf(pdfBlob);
+
+    if (!coverBlob) {
+        console.warn("[PDF Cover] Cover generation returned empty.");
+        return "";
+    }
+
+    const coverName = `covers/${filePrefix}_${Date.now()}.jpg`;
+
+    const { error } = await supabase.storage
+        .from("books")
+        .upload(coverName, coverBlob, {
+            contentType: "image/jpeg",
+            upsert: false,
+        });
+
+    if (error) {
+        throw new Error(`Cover upload failed: ${error.message}`);
+    }
+
+    const { data } = supabase.storage
+        .from("books")
+        .getPublicUrl(coverName);
+
+    return data.publicUrl;
+}
+
 /** Extract text + word count from a PDF blob, sampling pages across the whole book */
 async function extractTextFromPdf(
     pdfBlob: Blob,
@@ -124,7 +242,41 @@ async function extractTextFromPdf(
 
 export default function AdminDashboard() {
     console.log('[Admin] Component rendering');
-    const { books, addBook, addBooks, removeBook, syncLibrary } = useBooks();
+    // const { books, addBook, addBooks, removeBook, syncLibrary } = useBooks();
+    const { books, addBook, removeBook, syncLibrary } = useBooks({
+    includeOfflineData: false,
+});
+ type BulkStudent = {
+    name: string;
+    age: number;
+    mobile: string;
+    password: string;
+    confirmPassword: string;
+    school: string;
+    district: string;
+    grade: string;
+    schoolId?: string;
+    taluka?: string;
+    village?: string;
+    favouriteFood: string;
+    avatarBaseId?: string;
+    currentAvatarUrl?: string;
+};
+
+type BulkImportResult = {
+    row: number;
+    name: string;
+    mobile: string;
+    status: "success" | "skipped" | "error";
+    message: string;
+    temporaryPassword?: string;
+};
+
+const [studentFile, setStudentFile] = useState<File | null>(null);
+const [studentPreview, setStudentPreview] = useState<BulkStudent[]>([]);
+const [studentImporting, setStudentImporting] = useState(false);
+const [studentResults, setStudentResults] = useState<BulkImportResult[]>([]);
+const [studentFileError, setStudentFileError] = useState("");
 
     const [newBook, setNewBook] = useState<Partial<Book>>({
         title: "",
@@ -183,7 +335,7 @@ export default function AdminDashboard() {
     // Background Quiz Generation State
     const [generatingBackgroundTitle, setGeneratingBackgroundTitle] = useState<string | null>(null);
     const isRunningRef = useRef(false);
-    const CHUNK_SIZE = 10;
+    const CHUNK_SIZE = 2;
 
     const processQuizQueue = async () => {
         if (isRunningRef.current) return;
@@ -283,109 +435,234 @@ export default function AdminDashboard() {
     }, []);
 
 
-    const handleAddBook = async (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!newBook.title || !newBook.pages) return;
-        setIsGeneratingQuestions(true);
-        try {
-            let questions: any[] = [];
-            let extractedText = "";
-            let wordCount = 0;
-            let finalCoverUrl = newBook.coverUrl || "";
-            let pdfBlobForCover: Blob | undefined;
 
-            if (newBook.pdfUrl) {
-                try {
-                    const fetchUrl = getPdfFetchUrl({ pdfUrl: newBook.pdfUrl });
-                    const fetchRes = await fetch(fetchUrl);
-                    if (fetchRes.ok) {
-                        pdfBlobForCover = await fetchRes.blob();
-                        const extracted = await extractTextFromPdf(
-                            pdfBlobForCover,
-                            Number(newBook.pages || 0)
-                        ).catch(() => ({ text: '', wordCount: 0 }));
-                        extractedText = extracted.text;
-                        wordCount = extracted.wordCount;
-                    }
-                } catch (e) {
-                    console.error("PDF fetch/extract failed:", e);
-                }
+const handleAddBook = async (e: React.FormEvent) => {
+    e.preventDefault();
 
-                // Auto-generate cover from first page if not provided
-                if (!finalCoverUrl && pdfBlobForCover) {
-                    try {
-                        const coverBlob = await generateCoverFromPdf(pdfBlobForCover);
-                        if (coverBlob && supabase) {
-                            const coverName = `covers/manual_${Date.now()}.jpg`;
-                            const { data: cData } = await supabase.storage
-                                .from('books')
-                                .upload(coverName, coverBlob, { contentType: 'image/jpeg' });
-                            if (cData) {
-                                const { data: { publicUrl } } = supabase.storage
-                                    .from('books')
-                                    .getPublicUrl(coverName);
-                                finalCoverUrl = publicUrl;
-                            }
-                        }
-                    } catch (ce) {
-                        console.error("Cover generation failed:", ce);
-                    }
-                }
-            }
+    if (!newBook.title?.trim() || !newBook.pages) {
+        toast.error("Missing Information", {
+            description: "Please enter the book title and number of pages.",
+        });
+        return;
+    }
 
-            // Generate quiz questions from extracted text
-            const res = await fetch('/api/generate-questions', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    text: extractedText,
-                    wordCount,
-                    pages: Number(newBook.pages),
-                    title: newBook.title,
-                    grade: newBook.grade || "Grade 10",
-                    level: newBook.level || "1",
-                    subject: normalizeSubject(newBook.subject) || "Other"
-                })
-            });
-            if (res.ok) {
-                const data = await res.json();
-                questions = data.questions || [];
-            }
-
-            await addBook({
-                title: newBook.title,
-                grade: newBook.grade || "Grade 10",
-                pages: Number(newBook.pages),
-                pdfUrl: newBook.pdfUrl || "/sample.pdf",
-                level: newBook.level || "1",
-                subject: newBook.subject || "Science",
-                language: newBook.language || "English",
-                coverUrl: finalCoverUrl,
-                questions,
-                extractedText: extractedText || undefined,
-                extractedWordCount: wordCount || undefined,
-            } as Book);
-
-            if (supabase) {
-                await supabase.from('books').upsert({
-                    title: newBook.title,
-                    fileId: "",
-                    grade: newBook.grade || "Grade 10",
-                    pages: Number(newBook.pages),
-                    pdfUrl: newBook.pdfUrl || "/sample.pdf",
-                    level: newBook.level || "1",
-                    subject: newBook.subject || "Science",
-                    language: newBook.language || "English",
-                    coverUrl: finalCoverUrl,
-                    questions,
-                }, { onConflict: 'title,level,language,subject' });
-            }
-
-            setNewBook({ title: "", grade: "Grade 10", pages: 0, pdfUrl: "/sample.pdf", level: "1", subject: "Science", language: "English", coverUrl: "" });
-        } finally {
-            setIsGeneratingQuestions(false);
-        }
+    const resetBookForm = () => {
+        setNewBook({
+            title: "",
+            grade: "Grade 10",
+            pages: 0,
+            pdfUrl: "/sample.pdf",
+            level: "1",
+            subject: "Science",
+            language: "English",
+            coverUrl: "",
+        });
     };
+
+    setIsGeneratingQuestions(true);
+
+    try {
+        const manualBook: Partial<Book> = {
+            title: newBook.title.trim(),
+            fileId: extractDriveFileId(newBook.pdfUrl),
+            grade: newBook.grade || "Grade 10",
+            pages: Number(newBook.pages),
+            pdfUrl: newBook.pdfUrl || "/sample.pdf",
+            level: newBook.level || "1",
+            subject: normalizeSubject(newBook.subject || "Science"),
+            language: newBook.language || "English",
+        };
+
+        // 1. Check local and cloud libraries.
+        const localBooks = await db.books.toArray();
+        const cloudBooks = await getCloudBooks();
+
+        if (
+            isDuplicateBook(localBooks, manualBook) ||
+            isDuplicateBook(cloudBooks, manualBook)
+        ) {
+            toast.error("Duplicate Book", {
+                description:
+                    "This book already exists in your library. Duplicate book was not added.",
+                duration: 8000,
+                action: {
+                    label: "OK",
+                    onClick: () => {
+                        resetBookForm();
+                    },
+                },
+            });
+
+            return;
+        }
+
+        let questions: any[] = [];
+        let extractedText = "";
+        let wordCount = 0;
+        let finalCoverUrl = newBook.coverUrl?.trim() || "";
+        let pdfBlob: Blob | null = null;
+
+        // 2. Fetch and validate PDF.
+        if (newBook.pdfUrl) {
+            const fetchUrl = getPdfFetchUrl({
+                fileId: manualBook.fileId,
+                pdfUrl: newBook.pdfUrl,
+            });
+
+            if (!fetchUrl) {
+                throw new Error("Please provide a valid PDF URL.");
+            }
+
+            const response = await fetch(fetchUrl);
+
+            if (!response.ok) {
+                throw new Error(
+                    `PDF download failed. Status: ${response.status}`
+                );
+            }
+
+            const contentType =
+                response.headers.get("content-type") || "";
+
+            pdfBlob = await response.blob();
+
+            if (
+                pdfBlob.size === 0 ||
+                (
+                    contentType &&
+                    !contentType.toLowerCase().includes("pdf") &&
+                    !contentType.toLowerCase().includes("octet-stream")
+                )
+            ) {
+                throw new Error(
+                    "The provided link did not return a valid PDF file."
+                );
+            }
+
+            // 3. Extract PDF text.
+            const extracted = await extractTextFromPdf(
+                pdfBlob,
+                Number(newBook.pages)
+            ).catch((error) => {
+                console.error("PDF text extraction failed:", error);
+                return { text: "", wordCount: 0 };
+            });
+
+            extractedText = extracted.text;
+            wordCount = extracted.wordCount;
+
+            // 4. Generate and upload cover.
+            if (!finalCoverUrl && supabase) {
+                try {
+                    finalCoverUrl = await uploadBookCover(
+                        pdfBlob,
+                        `manual_${Date.now()}`
+                    );
+                } catch (error) {
+                    console.error(
+                        "Cover generation/upload failed:",
+                        error
+                    );
+                }
+            }
+        }
+
+        // 5. Generate quiz questions.
+        const quizResponse = await fetch("/api/generate-questions", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                text: extractedText,
+                wordCount,
+                pages: Number(newBook.pages),
+                title: manualBook.title,
+                grade: manualBook.grade,
+                level: manualBook.level,
+                subject: manualBook.subject,
+            }),
+        });
+
+        if (quizResponse.ok) {
+            const quizData = await quizResponse.json();
+            questions = quizData.questions || [];
+        } else {
+            console.warn(
+                "Quiz generation failed. Book will be added for background quiz generation."
+            );
+        }
+
+        // 6. Prepare final book.
+        const bookData = {
+            ...manualBook,
+            coverUrl: finalCoverUrl,
+            questions,
+            extractedText: extractedText || undefined,
+            extractedWordCount: wordCount || undefined,
+        } as Book;
+
+        // 7. Save to Supabase.
+        if (supabase) {
+            const { error } = await supabase
+                .from("books")
+                .insert({
+                    title: bookData.title,
+                    fileId: bookData.fileId || "",
+                    grade: bookData.grade,
+                    pages: bookData.pages,
+                    pdfUrl: bookData.pdfUrl,
+                    level: bookData.level,
+                    subject: normalizeSubject(bookData.subject),
+                    language: bookData.language,
+                    coverUrl: bookData.coverUrl,
+                    questions: bookData.questions,
+                });
+
+            if (error) {
+                throw new Error(
+                    `Could not save book to cloud: ${error.message}`
+                );
+            }
+        }
+
+        // 8. Save to local Dexie.
+        await addBook(bookData);
+
+        // 9. Clear form after successful registration.
+        resetBookForm();
+
+        // 10. Show success notification.
+
+        playSound("success");
+
+// toast.success("Book Added Successfully!", {
+//     description: "The book has been added to your library.",
+// });
+        toast.success("Book Added Successfully!", {
+            description: `${bookData.title} has been added to your library.`,
+            duration: 4000,
+        });
+
+        await syncLibrary();
+
+    } catch (error) {
+        console.error("[Add Book] Error:", error);
+
+        toast.error("Book Addition Failed", {
+            description:
+                error instanceof Error
+                    ? error.message
+                    : "Failed to add book.",
+            duration: 5000,
+        });
+
+    } finally {
+        setIsGeneratingQuestions(false);
+    }
+};
+
+
 
     const handleScan = async () => {
         if (!folderId) return;
@@ -526,170 +803,247 @@ export default function AdminDashboard() {
         }
     };
 
-    const handleImportAll = async () => {
-        if (scanResults.length === 0) return;
-        setImporting(true);
-        setScanStatus("Importing books...");
-        let importedCount = 0;
-        let errorCount = 0;
+const handleImportAll = async () => {
+    if (scanResults.length === 0) return;
 
-        try {
-            // Deduplicate scan results by normalized composite key
-            const uniqueResults = Array.from(new Map(
-                scanResults.map(item => [getSyncKey(item), item])
-            ).values());
+    setImporting(true);
+    setScanStatus("Checking existing books...");
 
-            for (let i = 0; i < uniqueResults.length; i++) {
-                const book = uniqueResults[i];
-                try {
-                    setScanStatus(`[${i + 1}/${uniqueResults.length}] Importing: ${book.title}...`);
+    let importedCount = 0;
+    let skippedCount = 0;
+    let errorCount = 0;
 
-                    let pdfBlob: Blob | undefined;
-                    // We ALWAYS fetch the blob temporarily if we want to generate a cover, 
-                    // even if we don't store it locally permanently.
-                    try {
-                        // Use the proxy API to avoid CORS issues
-                        const proxyUrl = `/api/proxy-pdf?fileId=${book.fileId}`;
-                        const response = await fetch(proxyUrl);
-                        if (response.ok) {
-                            pdfBlob = await response.blob();
-                        }
-                    } catch (e) {
-                        console.error(`Failed to fetch PDF for ${book.title} via proxy`, e);
-                    }
+    try {
+        // Load existing books only once before importing.
+        let localBooks: Array<Partial<Book>> =
+            await db.books.toArray();
 
-                    // Match existing book by normalized composite key
-                    const sKey = getSyncKey(book);
-                    const localBooks = await db.books.toArray();
-                    const existing = localBooks.find(lb => getSyncKey(lb) === sKey);
+        let cloudBooks: Array<Partial<Book>> =
+            await getCloudBooks();
 
-                    let questions = existing?.questions || [];
+        // Remove duplicates from the current Drive scan.
+        const uniqueResults: Book[] = [];
 
-                    // ─── DECOUPLED QUIZ GENERATION ───
-                    // We no longer wait for AI generation here to avoid rate limits and timeouts.
-                    // The background worker (processQuizQueue) will pick these up automatically.
-
-                    // Extract and cache text if not already cached (needed for background quiz worker)
-                    let cachedText = existing?.extractedText || "";
-                    let cachedWordCount = existing?.extractedWordCount || 0;
-                    if (!cachedText && pdfBlob) {
-                        try {
-                            const extracted = await extractTextFromPdf(pdfBlob, Number(book.pages || 0))
-                                .catch(() => ({ text: '', wordCount: 0 }));
-                            cachedText = extracted.text;
-                            cachedWordCount = extracted.wordCount;
-                        } catch (extError) {
-                            console.warn(`Text extraction failed for ${book.title}`, extError);
-                        }
-                    }
-
-                    await db.books.put({
-                        ...book,
-                        id: existing?.id,
-                        questions,
-                        extractedText: cachedText || undefined,
-                        extractedWordCount: cachedWordCount || undefined,
-                        pdfBlob: storeLocally ? (pdfBlob || existing?.pdfBlob) : undefined
-                    });
-
-                    // Global Sharing: Upload to Supabase
-                    if (supabase) {
-                        let finalPdfUrl = book.pdfUrl;
-                        let finalCoverUrl = book.coverUrl;
-
-                        // 1. Handle Cover (Always Generate from PDF for consistency)
-                        if (pdfBlob) {
-                            try {
-                                const coverBlob = await generateCoverFromPdf(pdfBlob);
-                                if (coverBlob) {
-                                    const coverName = `covers/${book.fileId || 'v'}_${Date.now()}.jpg`;
-                                    const { data: cData, error: cError } = await supabase.storage
-                                        .from('books')
-                                        .upload(coverName, coverBlob, {
-                                            contentType: 'image/jpeg',
-                                            upsert: false
-                                        });
-
-                                    if (cData) {
-                                        const { data: { publicUrl } } = supabase.storage
-                                            .from('books')
-                                            .getPublicUrl(coverName);
-                                        finalCoverUrl = publicUrl;
-                                    }
-                                }
-                            } catch (covErr) {
-                                console.error(`Cover generation/upload failed for ${book.title}`, covErr);
-                            }
-                        }
-
-                        // 2. Upload PDF to Storage
-                        if (pdfBlob) {
-                            try {
-                                const fileName = `${book.fileId || 'v'}_${Date.now()}.pdf`;
-                                const { data, error: uploadError } = await supabase.storage
-                                    .from('books')
-                                    .upload(fileName, pdfBlob, {
-                                        contentType: 'application/pdf',
-                                        upsert: false
-                                    });
-
-                                if (data && supabase) {
-                                    const { data: { publicUrl } } = supabase.storage
-                                        .from('books')
-                                        .getPublicUrl(fileName);
-                                    finalPdfUrl = publicUrl;
-                                }
-                            } catch (upErr) {
-                                console.error(`PDF storage upload failed for ${book.title}`, upErr);
-                            }
-                        }
-
-                        // 3. Save metadata to shared books table
-                        const { error: dbError } = await supabase
-                            .from('books')
-                            .upsert({
-                                title: book.title,
-                                fileId: book.fileId,
-                                grade: book.grade,
-                                pages: book.pages,
-                                pdfUrl: finalPdfUrl,
-                                level: book.level,
-                                subject: normalizeSubject(book.subject),
-                                language: book.language,
-                                coverUrl: finalCoverUrl,
-                                questions: questions,
-                            }, { onConflict: 'title,level,language,subject' });
-
-                        if (dbError) {
-                            console.error(`[Supabase] DB error for ${book.title}:`, dbError.message);
-                            errorCount++;
-                            continue;
-                        }
-                    }
-
-                    importedCount++;
-                } catch (itemError) {
-                    console.error(`Critical failure importing "${book.title}":`, itemError);
-                    errorCount++;
-                }
+        for (const item of scanResults) {
+            if (isDuplicateBook(uniqueResults, item)) {
+                skippedCount++;
+                continue;
             }
 
+            uniqueResults.push(item);
+        }
+
+        for (let i = 0; i < uniqueResults.length; i++) {
+            const book = uniqueResults[i];
+
+            try {
+                setScanStatus(
+                    `[${i + 1}/${uniqueResults.length}] Checking: ${book.title}...`
+                );
+
+                // 1. Check both local and cloud libraries.
+                if (
+                    isDuplicateBook(localBooks, book) ||
+                    isDuplicateBook(cloudBooks, book)
+                ) {
+                    console.log(
+                        `[Import] Skipping duplicate: ${book.title}`
+                    );
+
+                    skippedCount++;
+                    continue;
+                }
+
+                // 2. Fetch PDF through the proxy.
+                if (!book.fileId) {
+                    throw new Error("Google Drive file ID is missing.");
+                }
+
+                const proxyUrl =
+                    `/api/proxy-pdf?fileId=${encodeURIComponent(book.fileId)}`;
+
+                const response = await fetch(proxyUrl);
+
+                if (!response.ok) {
+                    throw new Error(
+                        `PDF download failed: ${response.status}`
+                    );
+                }
+
+                const contentType =
+                    response.headers.get("content-type") || "";
+
+                const pdfBlob = await response.blob();
+
+                if (
+                    pdfBlob.size === 0 ||
+                    (
+                        contentType &&
+                        !contentType.toLowerCase().includes("pdf") &&
+                        !contentType.toLowerCase().includes("octet-stream")
+                    )
+                ) {
+                    throw new Error("Downloaded file is not a valid PDF.");
+                }
+
+                // 3. Extract text for background quiz generation.
+                let cachedText = "";
+                let cachedWordCount = 0;
+
+                try {
+                    const extracted = await extractTextFromPdf(
+                        pdfBlob,
+                        Number(book.pages || 0)
+                    );
+
+                    cachedText = extracted.text;
+                    cachedWordCount = extracted.wordCount;
+                } catch (error) {
+                    console.warn(
+                        `[Import] Text extraction failed for ${book.title}:`,
+                        error
+                    );
+                }
+
+                // 4. Generate cover image.
+                let finalCoverUrl = book.coverUrl || "";
+
+                if (supabase && !finalCoverUrl) {
+                    try {
+                        finalCoverUrl = await uploadBookCover(
+                            pdfBlob,
+                            book.fileId
+                        );
+                    } catch (error) {
+                        // A missing cover should not prevent the book import.
+                        console.error(
+                            `[Import] Cover upload failed for ${book.title}:`,
+                            error
+                        );
+                    }
+                }
+
+                // 5. Upload PDF to Supabase Storage.
+                let finalPdfUrl = book.pdfUrl || "";
+
+                if (supabase) {
+                    const fileName =
+                        `pdfs/${book.fileId}_${Date.now()}.pdf`;
+
+                    const { error: uploadError } = await supabase.storage
+                        .from("books")
+                        .upload(fileName, pdfBlob, {
+                            contentType: "application/pdf",
+                            upsert: false,
+                        });
+
+                    if (uploadError) {
+                        throw new Error(
+                            `PDF storage upload failed: ${uploadError.message}`
+                        );
+                    }
+
+                    const { data } = supabase.storage
+                        .from("books")
+                        .getPublicUrl(fileName);
+
+                    finalPdfUrl = data.publicUrl;
+                }
+
+                const questions = [];
+
+                // 6. Prepare the cloud database record.
+                if (supabase) {
+                    const cloudBook = {
+                        title: book.title,
+                        fileId: book.fileId,
+                        grade: book.grade,
+                        pages: Number(book.pages || 10),
+                        pdfUrl: finalPdfUrl,
+                        level: book.level || "1",
+                        subject: normalizeSubject(book.subject),
+                        language: book.language || "English",
+                        coverUrl: finalCoverUrl,
+                        questions,
+                    };
+
+                    const { error: dbError } = await supabase
+                        .from("books")
+                        .insert(cloudBook);
+
+                    if (dbError) {
+                        throw new Error(
+                            `Cloud database save failed: ${dbError.message}`
+                        );
+                    }
+
+                    cloudBooks.push({
+                        ...book,
+                        ...cloudBook,
+                    });
+                }
+
+                // 7. Save the local record after successful cloud save.
+                const localBook = {
+                    ...book,
+                    pdfUrl: finalPdfUrl,
+                    coverUrl: finalCoverUrl,
+                    questions,
+                    extractedText: cachedText || undefined,
+                    extractedWordCount:
+                        cachedWordCount || undefined,
+                    pdfBlob: storeLocally ? pdfBlob : undefined,
+                } as Book;
+
+                await db.books.put(localBook);
+
+                localBooks.push(localBook);
+
+                importedCount++;
+
+                console.log(
+                    `[Import] Successfully imported: ${book.title}`
+                );
+
+            } catch (itemError) {
+                console.error(
+                    `[Import] Failed to import "${book.title}":`,
+                    itemError
+                );
+
+                errorCount++;
+            }
+        }
+
+        // 8. Refresh the library.
+        await syncLibrary();
+
+        if (importedCount > 0 || skippedCount > 0) {
             setScanResults([]);
             setFolderId("");
-            await syncLibrary(); // Refresh local view from shared server
-
-            if (errorCount > 0) {
-                alert(`Import Complete with issues.\n\nSuccessfully imported: ${importedCount} books.\nFailed: ${errorCount} books.\n\nQuizzes for new books will be generated in batches in the background over the next few minutes.`);
-            } else {
-                alert(`Successfully imported all ${importedCount} books!\n\nNote: Quizzes are being generated in the background.`);
-            }
-        } catch (error: any) {
-            alert("Import failed: " + error.message);
-        } finally {
-            setImporting(false);
-            setScanStatus("");
         }
-    };
+
+        alert(
+            `Import completed.\n\n` +
+            `Successfully imported: ${importedCount}\n` +
+            `Skipped duplicates: ${skippedCount}\n` +
+            `Failed: ${errorCount}\n\n` +
+            `New books will receive quizzes through the background quiz generator.`
+        );
+
+    } catch (error) {
+        console.error("[Import] Fatal error:", error);
+
+        alert(
+            "Import failed: " +
+            (error instanceof Error ? error.message : "Unknown error")
+        );
+
+    } finally {
+        setImporting(false);
+        setScanStatus("");
+    }
+};
 
     const handleClearLibrary = async (global: boolean = false) => {
         const msg = global
@@ -811,14 +1165,24 @@ export default function AdminDashboard() {
                 }
 
                 // 3. Global Students List (Real-time from Supabase)
-                const { data: globalUsers } = await supabase
-                    .from('users')
-                    .select('*')
-                    .order('totalPoints', { ascending: false });
+                // const { data: globalUsers } = await supabase
+                //     .from('users')
+                //     .select('*')
+                //     .order('totalPoints', { ascending: false });
                 
-                if (globalUsers) {
-                    setAllStudents(globalUsers as User[]);
-                }
+                // if (globalUsers) {
+                //     setAllStudents(globalUsers as User[]);
+                // }
+                const { data: globalUsers, error } = await supabase
+    .from('users')
+    .select('*')
+    .eq('role', 'student')
+    .eq('is_active', true)
+    .order('totalPoints', { ascending: false });
+
+if (error) throw error;
+
+setAllStudents((globalUsers || []) as User[]);
             } catch (err) {
                 console.error("Failed to fetch analytics:", err);
             } finally {
@@ -848,6 +1212,421 @@ export default function AdminDashboard() {
         booksByLanguageAndLevel[lang][level].push(book);
     }
 
+
+const handleStudentFile = async (file: File) => {
+    setStudentFileError("");
+    setStudentResults([]);
+    setStudentPreview([]);
+    setStudentFile(null);
+
+    try {
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: "array" });
+
+        const sheetName = workbook.SheetNames[0];
+
+        if (!sheetName) {
+            throw new Error("The uploaded file does not contain a worksheet.");
+        }
+
+        const worksheet = workbook.Sheets[sheetName];
+
+        const rawRows = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+            header: 1,
+            defval: "",
+            blankrows: false,
+        });
+
+        const normalize = (value: unknown): string =>
+            String(value ?? "")
+                .toLowerCase()
+                .replace(/\([^)]*\)/g, "")
+                .replace(/[^a-z0-9]/g, "");
+
+        // Find the actual header row.
+        const headerRowIndex = rawRows.findIndex((row) =>
+            row.some((cell) => normalize(cell) === "studentname")
+        );
+
+        if (headerRowIndex === -1) {
+            throw new Error(
+                "Invalid template. Could not find the Student Name column."
+            );
+        }
+
+        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+            worksheet,
+            {
+                defval: "",
+                blankrows: false,
+                range: headerRowIndex,
+            }
+        );
+
+        const getValue = (
+            row: Record<string, unknown>,
+            keys: string[]
+        ): string => {
+            const key = Object.keys(row).find((item) =>
+                keys.includes(normalize(item))
+            );
+
+            return key ? String(row[key] ?? "").trim() : "";
+        };
+
+        const students: BulkStudent[] = [];
+        const invalidRows: string[] = [];
+        const seenMobiles = new Set<string>();
+
+        rows.forEach((row, index) => {
+
+            // IMPORTANT: Check the original Excel row before converting age.
+            // This prevents empty rows from becoming age = 0.
+            const hasData = Object.values(row).some(
+                (value) => String(value ?? "").trim() !== ""
+            );
+
+            // Ignore completely empty Excel rows.
+            if (!hasData) return;
+
+            // Preserve actual Excel row number.
+            const excelRow = headerRowIndex + index + 2;
+
+            const ageValue = getValue(row, ["age"]);
+
+            const student: BulkStudent = {
+                name: getValue(row, ["studentname", "name"]),
+                age: ageValue === "" ? NaN : Number(ageValue),
+                mobile: getValue(row, [
+                    "mobilenumber",
+                    "mobile",
+                    "phone",
+                ]),
+                password: getValue(row, ["password"]),
+                confirmPassword: getValue(row, [
+                    "confirmpassword",
+                    "confirmpass",
+                ]),
+                grade: getValue(row, ["grade", "class", "standard"]),
+                district: getValue(row, ["district", "city"]),
+                school: getValue(row, ["schoolname", "school"]),
+                schoolId: getValue(row, ["schoolid"]) || undefined,
+                taluka: getValue(row, ["taluka"]) || undefined,
+                village: getValue(row, ["village"]) || undefined,
+                favouriteFood: getValue(row, [
+                    "favouritefood",
+                    "favoritefood",
+                ]),
+                avatarBaseId:
+                    getValue(row, ["avatarbaseid"]) || undefined,
+                currentAvatarUrl:
+                    getValue(row, ["currentavatarurl"]) || undefined,
+            };
+
+            const errors: string[] = [];
+
+            if (!student.name) {
+                errors.push("Student Name is required");
+            }
+
+            if (
+                !Number.isInteger(student.age) ||
+                student.age < 1 ||
+                student.age > 100
+            ) {
+                errors.push("Age must be between 1 and 100");
+            }
+
+            if (!/^[6-9]\d{9}$/.test(student.mobile)) {
+                errors.push("Invalid 10-digit mobile number");
+            }
+
+            if (!student.password || student.password.length < 8) {
+                errors.push("Password must contain at least 8 characters");
+            }
+
+            if (student.password !== student.confirmPassword) {
+                errors.push("Passwords do not match");
+            }
+
+            if (!student.grade) {
+                errors.push("Grade is required");
+            }
+
+            if (!student.district) {
+                errors.push("District is required");
+            }
+
+            if (!student.school) {
+                errors.push("School Name is required");
+            }
+
+            if (!student.favouriteFood) {
+                errors.push("Favourite Food is required");
+            }
+
+            if (student.mobile && seenMobiles.has(student.mobile)) {
+                errors.push("Duplicate mobile number in uploaded file");
+            }
+
+            if (student.mobile) {
+                seenMobiles.add(student.mobile);
+            }
+
+            if (errors.length > 0) {
+                invalidRows.push(
+                    `Excel row ${excelRow}: ${errors.join(", ")}`
+                );
+                return;
+            }
+
+            students.push(student);
+        });
+
+        if (students.length === 0 && invalidRows.length === 0) {
+            throw new Error(
+                "The uploaded file does not contain any students."
+            );
+        }
+
+        if (students.length > 200) {
+            throw new Error(
+                "You can upload a maximum of 200 students at a time."
+            );
+        }
+
+        if (invalidRows.length > 0) {
+            throw new Error(invalidRows.join("\n"));
+        }
+
+        setStudentFile(file);
+        setStudentPreview(students);
+
+    } catch (error) {
+        setStudentFile(null);
+        setStudentPreview([]);
+
+        setStudentFileError(
+            error instanceof Error
+                ? error.message
+                : "Unable to read the file."
+        );
+    }
+};
+
+//
+const downloadStudentTemplate = () => {
+    const headers = [
+        "Student Name",
+        "Age",
+        "Mobile Number (Required for Login)",
+        "Password (Required for Login)",
+        "Confirm Password (Required)",
+        "Grade",
+        "District",
+        "School Name",
+        "School ID (Optional – use an existing school ID if available)",
+        "Taluka",
+        "Village",
+        "Favourite Food (Required for Password Reset)",
+        "Avatar Base ID (Optional)",
+        "Current Avatar URL (Optional)",
+    ];
+
+    const sampleData = [
+        [
+            "Aarav Patil",
+            10,
+            "9876543210",
+            "DemoPass123",
+            "DemoPass123",
+            5,
+            "Pune",
+            "Sample Public School",
+            "SCH-PUN-001",
+            "Haveli",
+            "Wagholi",
+            "Mango",
+            "",
+            "",
+        ],
+        [
+            "Anaya Shinde",
+            11,
+            "8765432109",
+            "DemoPass123",
+            "DemoPass123",
+            6,
+            "Satara",
+            "Demo Zilla Parishad School",
+            "",
+            "Karad",
+            "Malkapur",
+            "Poha",
+            "",
+            "",
+        ],
+        [
+            "Vihaan Jadhav",
+            9,
+            "7654321098",
+            "DemoPass123",
+            "DemoPass123",
+            4,
+            "Nashik",
+            "Example English School",
+            "SCH-NSK-002",
+            "Niphad",
+            "Pimpalgaon",
+            "Pizza",
+            "",
+            "",
+        ],
+        [
+            "Ira Kulkarni",
+            12,
+            "6543210987",
+            "DemoPass123",
+            "DemoPass123",
+            7,
+            "Kolhapur",
+            "Demo Vidyalaya",
+            "",
+            "Karveer",
+            "Uchgaon",
+            "Idli",
+            "",
+            "",
+        ],
+        [
+            "Reyansh Deshmukh",
+            8,
+            "9123456789",
+            "DemoPass123",
+            "DemoPass123",
+            3,
+            "Pune",
+            "Sample Municipal School",
+            "SCH-PUN-003",
+            "Mulshi",
+            "Paud",
+            "Dosa",
+            "",
+            "",
+        ],
+    ];
+
+    const worksheet = XLSX.utils.aoa_to_sheet([
+        ["DIGILIBRARY | BULK STUDENT REGISTRATION"],
+        [
+            "Enter one student per row. Green headers are mandatory; blue headers are optional. Sample rows are for demonstration only.",
+        ],
+        headers,
+        ...sampleData,
+    ]);
+
+    worksheet["!merges"] = [
+        {
+            s: { r: 0, c: 0 },
+            e: { r: 0, c: 13 },
+        },
+        {
+            s: { r: 1, c: 0 },
+            e: { r: 1, c: 13 },
+        },
+    ];
+
+    worksheet["!cols"] = [
+        { wch: 22 },
+        { wch: 10 },
+        { wch: 22 },
+        { wch: 25 },
+        { wch: 25 },
+        { wch: 10 },
+        { wch: 18 },
+        { wch: 30 },
+        { wch: 55 },
+        { wch: 18 },
+        { wch: 18 },
+        { wch: 35 },
+        { wch: 25 },
+        { wch: 35 },
+    ];
+
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(
+        workbook,
+        worksheet,
+        "Student Registration"
+    );
+
+    XLSX.writeFile(
+        workbook,
+        "DigiLibrary_Bulk_Student_Registration.xlsx"
+    );
+};
+
+const handleBulkStudentImport = async () => {
+    if (studentPreview.length === 0) {
+        setStudentFileError("Please upload a student Excel or CSV file first.");
+        return;
+    }
+
+    setStudentImporting(true);
+    setStudentFileError("");
+    setStudentResults([]);
+
+    try {
+        const response = await fetch("/api/register/bulk", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+                students: studentPreview,
+            }),
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Student registration failed.");
+        }
+
+        setStudentResults(data.results || []);
+    } catch (error) {
+        setStudentFileError(
+            error instanceof Error ? error.message : "Something went wrong."
+        );
+    } finally {
+        setStudentImporting(false);
+    }
+};
+
+const downloadStudentResults = () => {
+    const successfulStudents = studentResults
+        .filter((item) => item.status === "success")
+        .map((item) => ({
+            Name: item.name,
+            Mobile: item.mobile,
+            TemporaryPassword: item.temporaryPassword || "",
+            Status: item.status,
+            Message: item.message,
+        }));
+
+    if (successfulStudents.length === 0) {
+        setStudentFileError("There are no successful registrations to download.");
+        return;
+    }
+
+    const worksheet = XLSX.utils.json_to_sheet(successfulStudents);
+    const workbook = XLSX.utils.book_new();
+
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Student Results");
+
+    XLSX.writeFile(workbook, "Student_Registration_Results.xlsx");
+};
     return (
         <div className="space-y-8">
             {/* ── Header ── */}
@@ -888,7 +1667,7 @@ export default function AdminDashboard() {
             {/* ── Stats Grid (Moved Up) ── */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                 <StatCard icon={<BookOpen className="text-blue-500" />} label="Total Books" value={books?.length || 0} />
-                <StatCard icon={<GraduationCap className="text-green-500" />} label="Active Students" value={allStudents.length} />
+                <StatCard icon={<GraduationCap className="text-green-500" />} label="Total Students" value={allStudents.length} />
                 <StatCard icon={<MapPin className="text-orange-500" />} label="Schools Reached" value={new Set(allStudents.map(u => u.school).filter(Boolean)).size || 0} />
                 <StatCard icon={<MapPin className="text-purple-500" />} label="Cities" value={new Set(allStudents.map(u => u.city).filter(Boolean)).size || 0} />
             </div>
@@ -948,6 +1727,147 @@ export default function AdminDashboard() {
                 </Link>
             </div>
 
+{/* bulk registration */}
+{/* Bulk Student Registration */}
+<div className="bg-white rounded-xl shadow-md border p-6 mt-6">
+    <div className="flex items-center gap-3 mb-5">
+        <div className="bg-blue-100 p-3 rounded-lg">
+            <Users className="w-6 h-6 text-blue-600" />
+        </div>
+
+        <div>
+            <h2 className="text-xl font-bold text-gray-800">
+                Bulk Student Registration
+            </h2>
+            <p className="text-sm text-gray-500">
+                Register multiple students using an Excel or CSV file.
+            </p>
+        </div>
+    </div>
+
+    <button
+        onClick={downloadStudentTemplate}
+        className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg mb-5 hover:bg-green-700"
+    >
+        <Download className="w-4 h-4" />
+        Download Excel Template
+    </button>
+
+    <div className="border-2 border-dashed border-gray-300 rounded-xl p-6 text-center">
+        <FileSpreadsheet className="w-10 h-10 mx-auto text-gray-400 mb-3" />
+
+        <p className="font-semibold text-gray-700 mb-2">
+            Upload Student Excel or CSV File
+        </p>
+
+        <input
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleStudentFile(file);
+                e.target.value = "";
+            }}
+            className="block mx-auto text-sm"
+        />
+
+        {studentFile && (
+            <p className="text-sm text-green-600 mt-3">
+                Selected: {studentFile.name}
+            </p>
+        )}
+    </div>
+
+    {studentFileError && (
+        <p className="text-red-600 text-sm mt-4">
+            {studentFileError}
+        </p>
+    )}
+
+    {studentPreview.length > 0 && (
+        <div className="mt-6">
+            <h3 className="font-bold text-gray-800 mb-3">
+                Student Preview ({studentPreview.length})
+            </h3>
+
+          <div className="overflow-x-auto">
+    <table className="w-full text-sm border">
+        <thead className="bg-gray-100">
+            <tr>
+                <th className="p-3 border">Name</th>
+                <th className="p-3 border">Age</th>
+                <th className="p-3 border">Mobile</th>
+                <th className="p-3 border">Grade</th>
+                <th className="p-3 border">District</th>
+                <th className="p-3 border">School</th>
+                <th className="p-3 border">School ID</th>
+                <th className="p-3 border">Taluka</th>
+                <th className="p-3 border">Village</th>
+                <th className="p-3 border">Favourite Food</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            {studentPreview.map((student, index) => (
+                <tr key={`${student.mobile}-${index}`}>
+                    <td className="p-3 border">{student.name}</td>
+                    <td className="p-3 border">{student.age}</td>
+                    <td className="p-3 border">{student.mobile}</td>
+                    <td className="p-3 border">{student.grade}</td>
+                    <td className="p-3 border">{student.district}</td>
+                    <td className="p-3 border">{student.school}</td>
+                    <td className="p-3 border">{student.schoolId || "-"}</td>
+                    <td className="p-3 border">{student.taluka || "-"}</td>
+                    <td className="p-3 border">{student.village || "-"}</td>
+                    <td className="p-3 border">{student.favouriteFood}</td>
+                </tr>
+            ))}
+        </tbody>
+    </table>
+</div>
+
+            <button
+                onClick={handleBulkStudentImport}
+                disabled={studentImporting}
+                className="mt-5 bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50"
+            >
+                {studentImporting
+                    ? "Registering Students..."
+                    : `Register ${studentPreview.length} Students`}
+            </button>
+        </div>
+    )}
+
+    {studentResults.length > 0 && (
+        <div className="mt-6 border-t pt-5">
+            <h3 className="font-bold text-gray-800 mb-3">
+                Registration Results
+            </h3>
+
+            <div className="flex flex-wrap gap-4 mb-4 text-sm">
+                <p className="text-green-700">
+                    Registered: {studentResults.filter(r => r.status === "success").length}
+                </p>
+
+                <p className="text-yellow-700">
+                    Skipped: {studentResults.filter(r => r.status === "skipped").length}
+                </p>
+
+                <p className="text-red-700">
+                    Failed: {studentResults.filter(r => r.status === "error").length}
+                </p>
+            </div>
+
+            <button
+                onClick={downloadStudentResults}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700"
+            >
+                <Download className="w-4 h-4 inline mr-2" />
+                Download Registration Results
+            </button>
+        </div>
+    )}
+</div>
 
             {/* ── Add Book (Manual Upload) ── */}
             <section className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
