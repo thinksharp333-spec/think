@@ -950,7 +950,7 @@ const handleImportAll = async () => {
                     finalPdfUrl = data.publicUrl;
                 }
 
-                const questions = [];
+                const questions: string[] = [];
 
                 // 6. Prepare the cloud database record.
                 if (supabase) {
